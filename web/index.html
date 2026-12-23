@@ -11,6 +11,7 @@
 
     <form id="brief" class="panel">
       <h1>Audience Globe</h1>
+      <div class="entry"><button type="button" id="open-lab">Data lab</button><button type="button" id="talk">Talk to it</button></div>
       <label>Product <input id="product" value="electric bike" maxlength="80" required /></label>
       <label>Who should see it? <textarea id="audience" rows="2" maxlength="300" required>cyclists in big cities who care about fitness</textarea></label>
       <div class="pair">
@@ -44,6 +45,18 @@
       <label><input type="checkbox" data-layer="news" /> <i class="area"></i> News</label>
       <button type="button" id="spin" aria-pressed="false">Spin</button>
     </div>
+    <main id="lab" hidden>
+      <header><button type="button" id="close-lab">Globe</button><h1>Data lab</h1><button type="button" id="talk-lab">Talk to it</button></header>
+      <div id="lab-body"><p>Loading the network…</p></div>
+    </main>
+
+    <section id="voice" class="panel" aria-label="Voice" hidden>
+      <div class="voice-head"><i class="lamp"></i><b id="voice-title"></b><span id="voice-time" class="soft small"></span><button type="button" id="voice-end">End</button></div>
+      <p id="voice-status" class="soft" role="status"></p>
+      <div id="voice-log" aria-live="polite"></div>
+      <form id="voice-form" hidden><input id="voice-text" maxlength="300" aria-label="Type a message" placeholder="Or type here" autocomplete="off" /><button>Send</button></form>
+      <p class="soft small">Your voice is sent to Boson AI while this is open. Don't share anything private.</p>
+    </section>
     <div id="credits"></div>
     <script type="module" src="/src/main.js"></script>
   </body>

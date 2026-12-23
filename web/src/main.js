@@ -1,6 +1,8 @@
 import "@fontsource-variable/archivo/wdth.css";
 import "./style.css";
 import { makeGlobe } from "./globe.js";
+import { makeLab } from "./lab.js";
+import { makeVoice } from "./voice.js";
 
 const $ = (s) => document.querySelector(s);
 const el = (tag, props = {}, ...kids) => {
@@ -38,7 +40,7 @@ async function find({ reviewed = false, segments = null } = {}) {
   button.textContent = "Looking…";
   try {
     const d = await call("/api/plan", { audience: $("#audience").value, budget: Number($("#budget").value), goal: $("#goal").value, reviewed, segments });
-    if (mine !== turn) return;
+    if (mine !== turn) return "replaced";
     showVerdict(d.moderation, reviewed);
     if (!d.forecast) {
       plan = null;
@@ -46,7 +48,7 @@ async function find({ reviewed = false, segments = null } = {}) {
       $("#side").hidden = true;
       globe.light([]);
       globe.spend([]);
-      return;
+      return d.moderation.verdict;
     }
     plan = { ...d, reviewed, product: $("#product").value, audience: $("#audience").value, budget: Number($("#budget").value) };
     showSegments();
@@ -58,8 +60,10 @@ async function find({ reviewed = false, segments = null } = {}) {
     $("#side").hidden = false;
     $("#tab-watch").replaceChildren(campaignIntro());
     if (!segments) listen(mine);
+    return "planned";
   } catch (e) {
     if (mine === turn) $("#verdict").replaceChildren(note(e.message, "bad"));
+    return e.message;
   } finally {
     if (mine === turn) { button.disabled = false; button.textContent = "Find them"; }
   }
@@ -237,7 +241,7 @@ function openCountry(iso, fly = true) {
     } catch (e) { out.replaceChildren(note(e.message, "bad")); }
     button.disabled = false;
   };
-  card(el("h2", { style: "margin-top:0" }, c.name), table(["", ""], facts), plan && el("p", {},
+  card(el("h2", { style: "margin-top:0" }, c.name), table(["", ""], facts), plan && world.generative_ai && el("p", {},
     el("button", { type: "button", onclick() { generate("poll", this); } }, "Ask 24 of them"), " ",
     el("button", { type: "button", onclick() { generate("adverts", this); } }, "Draft adverts")), out);
 }
@@ -248,9 +252,76 @@ async function openPerson(id) {
   card(el("h2", { style: "margin-top:0" }, `${d.sex === "man" ? "Man" : "Woman"} in their ${ageWord(d.age)}, near ${d.city}`),
     p(`Works in ${d.job}, ${d.hours}. ${d.family[0].toUpperCase() + d.family.slice(1)}. ${d.education[0].toUpperCase() + d.education.slice(1)}. ${d.online ? "Online" : "Not online"}.`),
     p(`Income about ${usd.format(d.income)} a year, at US prices.`), plan && p(match ? "Matches your brief." : "Doesn't match your brief.", "soft"),
+    world.voice && el("button", { type: "button", onclick: () => voice.start({ title: `${d.sex === "man" ? "Man" : "Woman"}, ${ageWord(d.age)}, ${d.city}`, person: id, product: $("#product").value, hello: "Hello! Please introduce yourself in one sentence." }) }, "Talk to this person"),
     p(`Not a real person. Stands for about ${big.format(d.stands_for)} adults in ${d.country}.`, "soft small"));
 }
 const ageWord = (a) => (a < 20 ? "late teens" : `${Math.floor(a / 10) * 10}s`);
+
+// ---------- data lab ----------
+let lab = null;
+async function openLab() {
+  $("#lab").hidden = false;
+  document.body.classList.add("in-lab");
+  lab ??= makeLab({ $, el, p, note, table, call, usd });
+  try { return await lab; } catch (e) { lab = null; $("#lab-body").replaceChildren(note(e.message, "bad")); throw e; }
+}
+function closeLab() {
+  $("#lab").hidden = true;
+  document.body.classList.remove("in-lab");
+}
+$("#open-lab").onclick = () => openLab().catch(() => {});
+$("#close-lab").onclick = closeLab;
+addEventListener("keydown", (e) => e.key === "Escape" && closeLab());
+
+// ---------- voice: what it may do on the screen ----------
+const TABS = { plan: "plan", "last 30 days": "buzz", campaign: "watch", "can i trust it": "trust" };
+const openTab = (name) => { closeLab(); $(`[data-tab=${name}]`).click(); return $(`#tab-${name}`).innerText.slice(0, 2500); };
+const summary = () => {
+  const by = {};
+  for (const l of plan.forecast.lines) by[country(l.iso).name] = (by[country(l.iso).name] ?? 0) + Math.round(l.spend);
+  return { product: plan.product, audience: plan.audience, budget_usd: plan.budget, people_reached: Math.round(plan.forecast.reached), range: [Math.round(plan.forecast.reached_low), Math.round(plan.forecast.reached_high)],
+    matching_and_online: Math.round(plan.totals.online_matched), segments: plan.segments.filter((s) => s.chosen).map((s) => s.name), spend_by_country_usd: by };
+};
+const voice = makeVoice({ $, el, tools: {
+  async plan_campaign(a) {
+    closeLab();
+    $("#product").value = String(a.product).slice(0, 80);
+    $("#audience").value = String(a.audience).slice(0, 300);
+    if (Number(a.budget) >= 100) $("#budget").value = Math.min(1e9, Number(a.budget));
+    if (["buying power", "most people"].includes(a.goal)) $("#goal").value = a.goal;
+    const r = await find();
+    if (r === "planned") { openTab("plan"); return { did: `Planned: ${plan.product}`, ...summary() }; }
+    return { did: r === "refused" ? "Request refused" : r === "review" ? "Waiting for your decision on the left" : "Could not plan", result: r === "review" ? "Borderline. The user must decide by pressing the button on the screen." : r };
+  },
+  async show_country(a) {
+    const want = String(a.country).toLowerCase().trim(), alias = { usa: "united states", us: "united states", america: "united states", uk: "united kingdom", britain: "united kingdom", russia: "russian federation", korea: "republic of korea", "south korea": "republic of korea" }[want] ?? want;
+    const c = world.countries.find((k) => k.name.toLowerCase() === alias) ?? world.countries.find((k) => k.name.toLowerCase().includes(alias));
+    if (!c) return { error: "That country is not in the data" };
+    closeLab();
+    openCountry(c.iso);
+    const m = plan?.countries[c.iso];
+    return { did: `Showing ${c.name}`, country: c.name, adults: c.adults, internet_users_percent: c.internet, gdp_per_person_usd: c.gdp, matches_plan_percent: m && Math.round(m.share * 100), matching_and_online: m && Math.round(m.online_matched),
+      planned_spend_usd: plan ? Math.round(plan.forecast.lines.filter((l) => l.iso === c.iso).reduce((t, l) => t + l.spend, 0)) : null };
+  },
+  async open_view({ view }) {
+    if (view === "data lab") return { did: "Opened the Data lab", ...(await openLab()).summary() };
+    if (view === "globe") { closeLab(); return { did: "Back to the globe" }; }
+    if (view !== "can i trust it" && !plan) return { error: "There is no plan yet" };
+    $("#side").hidden = false;
+    return { did: `Opened ${view}`, says: openTab(TABS[view]) };
+  },
+  async generate_people() {
+    const l = await openLab(), out = l.generate();
+    return { did: "Made 5,000 new people", ...out };
+  },
+  async run_practice_campaign() {
+    if (!plan) return { error: "There is no plan yet" };
+    openTab("watch");
+    await runCampaign.call({});
+    return { did: "Ran two practice weeks", says: $("#tab-watch").innerText.slice(0, 2500) };
+  },
+} });
+$("#talk").onclick = $("#talk-lab").onclick = () => voice.start({ title: "Audience Globe guide", hello: "Greet me in one short sentence, then suggest one thing I could ask you to do." });
 
 // ---------- start ----------
 document.querySelectorAll("[data-tab]").forEach((b, i, all) => {
