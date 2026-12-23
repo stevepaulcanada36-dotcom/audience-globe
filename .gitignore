@@ -1,0 +1,13 @@
+.venv/
+node_modules/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.env
+data/raw/
+data/build/
+data/cache/
+vendor/
+web/dist/
+web/public/data/
+*.log
