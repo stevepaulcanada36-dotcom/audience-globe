@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Audience Globe</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='7' fill='%23101a24'/><circle cx='10' cy='6' r='2.4' fill='%23ffb454'/></svg>" />
+  </head>
+  <body>
+    <div id="globe" aria-label="Globe of synthetic people"></div>
+
+    <form id="brief" class="panel">
+      <h1>Audience Globe</h1>
+      <label>Product <input id="product" value="electric bike" maxlength="80" required /></label>
+      <label>Who should see it? <textarea id="audience" rows="2" maxlength="300" required>cyclists in big cities who care about fitness</textarea></label>
+      <div class="pair">
+        <label>Budget (US$) <input id="budget" type="number" min="100" max="1000000000" step="any" value="250000" required /></label>
+        <label>Aim for
+          <select id="goal"><option value="buying power">Buying power</option><option value="most people">Most people</option></select>
+        </label>
+      </div>
+      <button class="go" type="submit">Find them</button>
+      <div id="verdict" role="status" aria-live="polite"></div>
+      <div id="segments"></div>
+    </form>
+
+    <aside id="side" class="panel" hidden>
+      <div class="tabs" role="tablist">
+        <button role="tab" data-tab="plan" aria-selected="true">Plan</button>
+        <button role="tab" data-tab="buzz" aria-selected="false">Last 30 days</button>
+        <button role="tab" data-tab="watch" aria-selected="false">Campaign</button>
+        <button role="tab" data-tab="trust" aria-selected="false">Can I trust it?</button>
+      </div>
+      <section id="tab-plan" role="tabpanel"></section>
+      <section id="tab-buzz" role="tabpanel" hidden></section>
+      <section id="tab-watch" role="tabpanel" hidden></section>
+      <section id="tab-trust" role="tabpanel" hidden></section>
+    </aside>
+
+    <div id="card" class="panel" hidden></div>
+    <div id="layers" class="panel">
+      <label><input type="checkbox" data-layer="people" checked /> <i class="dot"></i> People</label>
+      <label><input type="checkbox" data-layer="spend" checked /> <i class="bar"></i> Spend</label>
+      <label><input type="checkbox" data-layer="news" /> <i class="area"></i> News</label>
+      <button type="button" id="spin" aria-pressed="false">Spin</button>
+    </div>
+    <div id="credits"></div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
