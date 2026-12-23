@@ -3,16 +3,18 @@
 from __future__ import annotations
 
 import json
+import os
 from contextlib import asynccontextmanager
 from typing import Literal
 
 import numpy as np
 import pandas as pd
-from fastapi import FastAPI, HTTPException, Response
+from fastapi import FastAPI, HTTPException, Response, WebSocket
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import genai, planning, signals
+from . import genai, planning, signals, voice
 from .matching import WEAK_MATCH, Matcher, Moderator
 from .paths import BUILD, ROOT
 
@@ -52,7 +54,7 @@ def world():
     c, count = state["countries"], state["pop"]["iso"].value_counts()
     return {"countries": [{"iso": i, "name": r["name"], "lat": r["lat"], "lon": r["lon"], "adults": round(r["adults"]),
                            "internet": round(r["internet_pct"], 1), "gdp": round(r["gdp_ppp"]), "people": int(count[i])} for i, r in c.iterrows()],
-            "people": len(state["pop"]), "generative_ai": genai.backend()}
+            "people": len(state["pop"]), "generative_ai": genai.backend(), "voice": voice.on()}
 
 
 @app.get("/api/people")
@@ -79,6 +81,33 @@ def _person(r: pd.Series) -> dict:
 def report():
     return {**state["report"], "assumptions": {"channels": planning.CHANNELS, "country_cap": planning.COUNTRY_CAP,
                                                "cpm_income_power": planning.CPM_INCOME_POWER}}
+
+
+@app.get("/api/lab")
+def lab():
+    return FileResponse(BUILD / "lab.json", media_type="application/json")
+
+
+@app.get("/api/decoder")
+def decoder():
+    """The generating half of the neural network, which the browser runs itself."""
+    return FileResponse(BUILD / "decoder.json", media_type="application/json")
+
+
+@app.websocket("/api/voice")
+async def talk(ws: WebSocket, person: int | None = None, product: str = ""):
+    product = signals.clean_topic(product)
+    if person is not None and 0 <= person < len(state["pop"]):
+        p = _person(state["pop"].iloc[person])
+        first = voice.session(voice.persona(p, product), [], "erik" if p["sex"] == "man" else "becky", [w for w in (product[:50], p["city"][:50]) if w])
+    else:
+        first = voice.session(voice.guide(state["report"]), voice.TOOLS, "lindsey", ["Audience Globe", "synthetic data", "autoencoder", "World Bank"])
+    await voice.relay(ws, first)
+
+
+@app.get("/api/health")
+def health():
+    return {"ok": True}
 
 
 @app.post("/api/plan")
@@ -178,4 +207,5 @@ if (ROOT / "web" / "dist").exists():
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host="127.0.0.1", port=8010)
+    port = os.getenv("PORT")  # set by a host such as Render
+    uvicorn.run(app, host="0.0.0.0" if port else "127.0.0.1", port=int(port or 8010))
