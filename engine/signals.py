@@ -20,9 +20,21 @@ import httpx
 
 from .paths import CACHE, VENDOR
 
+L30_REPO = "https://github.com/mvanhorn/last30days-skill"
+L30_COMMIT = "d95277f2d684b4004383158cd71772e82dfd5cdb"
 ENGINE = VENDOR / "last30days" / "skills" / "last30days" / "scripts" / "last30days.py"
 SOURCES = "reddit,hackernews,polymarket,github"
+_one_search = threading.Lock()  # each search is a separate program, and a small server has room for one
 _gdelt_lock, _gdelt_last = threading.Lock(), [0.0]
+
+
+def fetch_engine() -> None:
+    home = VENDOR / "last30days"
+    if (home / "skills").exists():
+        return
+    home.mkdir(parents=True, exist_ok=True)
+    for args in (["init", "-q"], ["fetch", "-q", "--depth", "1", L30_REPO, L30_COMMIT], ["checkout", "-q", "FETCH_HEAD"]):
+        subprocess.run(["git", *args], cwd=home, check=True)
 
 
 def _cached(kind: str, topic: str, make):
@@ -49,7 +61,8 @@ def posts(topic: str) -> dict:
                "--search", SOURCES, "--web-backend", "none", "--output", str(out), "--", topic]
         env = {**os.environ, "LAST30DAYS_ALLOW_ENGINE_PLAN": "1", "PYTHONIOENCODING": "utf-8"}
         try:
-            subprocess.run(cmd, cwd=ENGINE.parent, env=env, capture_output=True, timeout=120, check=False)
+            with _one_search:
+                subprocess.run(cmd, cwd=ENGINE.parent, env=env, capture_output=True, timeout=120, check=False)
             d = json.loads(out.read_text(encoding="utf-8"))
         except (subprocess.TimeoutExpired, OSError, ValueError):
             return {"status": "failed", "note": "The last30days engine did not finish.", "posts": []}
