@@ -2,6 +2,7 @@ import "@fontsource-variable/archivo/wdth.css";
 import "./style.css";
 import { makeGlobe } from "./globe.js";
 import { makeLab } from "./lab.js";
+import { makeSteer } from "./steer.js";
 import { makeVoice } from "./voice.js";
 
 const $ = (s) => document.querySelector(s);
@@ -34,12 +35,13 @@ let globe, world, plan = null, news = null, posts = null, turn = 0, campaignSeed
 const country = (iso) => world.byIso[iso];
 
 // ---------- the brief ----------
-async function find({ reviewed = false, segments = null } = {}) {
+async function find({ reviewed = false, segments = null, steering = false } = {}) {
   const mine = ++turn, button = $(".go");
+  if (!steering && !segments && (plan?.product !== $("#product").value || plan?.audience !== $("#audience").value)) steer.reset();
   button.disabled = true;
   button.textContent = "Looking…";
   try {
-    const d = await call("/api/plan", { audience: $("#audience").value, budget: Number($("#budget").value), goal: $("#goal").value, reviewed, segments });
+    const d = await call("/api/plan", { audience: $("#audience").value, budget: Number($("#budget").value), goal: $("#goal").value, reviewed, segments, shares: steer.shares() });
     if (mine !== turn) return "replaced";
     showVerdict(d.moderation, reviewed);
     if (!d.forecast) {
@@ -50,10 +52,10 @@ async function find({ reviewed = false, segments = null } = {}) {
       globe.spend([]);
       return d.moderation.verdict;
     }
-    plan = { ...d, reviewed, product: $("#product").value, audience: $("#audience").value, budget: Number($("#budget").value) };
+    plan = { ...d, reviewed, product: $("#product").value, audience: $("#audience").value, budget: Number($("#budget").value), goal: $("#goal").value };
     showSegments();
     showPlan();
-    globe.light(d.matched_people);
+    if (!steering) globe.light(d.matched_people);
     const spend = {};
     for (const l of d.forecast.lines) spend[l.iso] = (spend[l.iso] ?? 0) + l.spend;
     globe.spend(Object.entries(spend).map(([iso, s]) => ({ iso, spend: s, text: usd.format(s), ...pick(country(iso)) })));
@@ -62,7 +64,7 @@ async function find({ reviewed = false, segments = null } = {}) {
     if (!segments) listen(mine);
     return "planned";
   } catch (e) {
-    if (mine === turn) $("#verdict").replaceChildren(note(e.message, "bad"));
+    if (mine === turn && !steering) $("#verdict").replaceChildren(note(e.message, "bad"));
     return e.message;
   } finally {
     if (mine === turn) { button.disabled = false; button.textContent = "Find them"; }
@@ -94,24 +96,21 @@ function refilter() {
 }
 
 // ---------- plan ----------
+const steer = makeSteer({ el, p, note, meter, pct, usd, big, country, openCountry: (iso) => openCountry(iso), countries: () => world.countries, getPlan: () => plan,
+  replan: () => find({ reviewed: plan.reviewed, segments: plan.segments.filter((s) => s.chosen).map((s) => s.id), steering: true }) });
+steer.redraw = () => plan && showPlan();
 function showPlan() {
   const f = plan.forecast, t = plan.totals, whole = t.sum_of_segments;
-  const per = {};
-  for (const l of f.lines) (per[l.iso] ??= []).push(l);
-  const rows = Object.entries(per).map(([iso, ls]) => ({ iso, ls, spend: ls.reduce((a, l) => a + l.spend, 0) })).sort((a, b) => b.spend - a.spend);
   const step = (name, n) => [el("span", {}, name), el("b", {}, big.format(n)), meter(n / whole)];
-  $("#tab-plan").replaceChildren(
+  $("#tab-plan").replaceChildren(...[
     el("div", { className: "big" }, `${big.format(f.reached)} people`),
     p(`would notice the advert for ${usd.format(plan.budget)}. If prices are 30% off, between ${big.format(f.reached_low)} and ${big.format(f.reached_high)}.`),
     p(`This split is worth ${pct(f.better_than_equal_split)} more than sharing the budget equally over the same lines.`, "soft"),
+    ...steer.view(),
+    el("h2", {}, "From everyone to reached"),
     el("div", { className: "funnel" }, step("Segments added up", t.sum_of_segments), step("Each person counted once", t.matched),
       step("Online", t.online_matched), step("Reached with this budget", f.reached)),
-    el("h2", {}, "Where the money goes"),
-    table(["Country", "Spend"], rows.map((r) => [
-      el("div", {}, el("button", { className: "link", type: "button", onclick: () => openCountry(r.iso) }, country(r.iso).name),
-        el("div", { className: "small soft" }, r.ls.map((l) => `${l.channel} ${pct(l.spend / r.spend)}`).join(", "))),
-      el("span", {}, usd.format(r.spend), meter(r.spend / rows[0].spend))])),
-    p("Larger dots stand for more adults. People are synthetic. Prices, channel habits and how common each interest is are assumptions, not market data. See “Can I trust it?”.", "soft small"));
+    p("Larger dots stand for more adults. People are synthetic. Prices, channel habits and how common each interest is are assumptions, not market data. See “Can I trust it?”.", "soft small")].filter(Boolean));
 }
 
 // ---------- last 30 days ----------
@@ -280,8 +279,12 @@ const summary = () => {
   const by = {};
   for (const l of plan.forecast.lines) by[country(l.iso).name] = (by[country(l.iso).name] ?? 0) + Math.round(l.spend);
   return { product: plan.product, audience: plan.audience, budget_usd: plan.budget, people_reached: Math.round(plan.forecast.reached), range: [Math.round(plan.forecast.reached_low), Math.round(plan.forecast.reached_high)],
-    matching_and_online: Math.round(plan.totals.online_matched), segments: plan.segments.filter((s) => s.chosen).map((s) => s.name), spend_by_country_usd: by };
+    budget_moved_by_user: plan.steer ? pct(plan.steer.moved) : "none", matching_and_online: Math.round(plan.totals.online_matched), segments: plan.segments.filter((s) => s.chosen).map((s) => s.name), spend_by_country_usd: by };
 };
+function named(text) {
+  const want = String(text).toLowerCase().trim(), alias = { usa: "united states", us: "united states", america: "united states", uk: "united kingdom", britain: "united kingdom", russia: "russian federation", korea: "republic of korea", "south korea": "republic of korea" }[want] ?? want;
+  return world.countries.find((k) => k.name.toLowerCase() === alias) ?? world.countries.find((k) => k.name.toLowerCase().includes(alias));
+}
 const voice = makeVoice({ $, el, tools: {
   async plan_campaign(a) {
     closeLab();
@@ -293,9 +296,19 @@ const voice = makeVoice({ $, el, tools: {
     if (r === "planned") { openTab("plan"); return { did: `Planned: ${plan.product}`, ...summary() }; }
     return { did: r === "refused" ? "Request refused" : r === "review" ? "Waiting for your decision on the left" : "Could not plan", result: r === "review" ? "Borderline. The user must decide by pressing the button on the screen." : r };
   },
+  async steer_country(a) {
+    const c = named(a.country), now = plan && c && steer.share(c.iso);
+    if (!plan) return { error: "There is no plan yet" };
+    if (!c) return { error: "That country is not in the data" };
+    const want = { "leave out": 0, less: now / 2, more: Math.max(0.05, now * 1.5), "set percent": Number(a.percent) / 100, "back to the model": null }[a.change];
+    if (want === undefined || Number.isNaN(want)) return { error: "Say more, less, leave out, or a percentage" };
+    openTab("plan");
+    const r = await steer.set(c.iso, want);
+    return want > 0.35 ? { ...r, note: "35% is the most one country can get" } : r;
+  },
+  async undo_change() { return plan ? steer.undo() : { error: "There is no plan yet" }; },
   async show_country(a) {
-    const want = String(a.country).toLowerCase().trim(), alias = { usa: "united states", us: "united states", america: "united states", uk: "united kingdom", britain: "united kingdom", russia: "russian federation", korea: "republic of korea", "south korea": "republic of korea" }[want] ?? want;
-    const c = world.countries.find((k) => k.name.toLowerCase() === alias) ?? world.countries.find((k) => k.name.toLowerCase().includes(alias));
+    const c = named(a.country);
     if (!c) return { error: "That country is not in the data" };
     closeLab();
     openCountry(c.iso);

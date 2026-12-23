@@ -52,6 +52,24 @@ td button.link { background: none; border: 0; padding: 0; text-align: left; text
 .funnel { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; margin: 10px 0; }
 .funnel .meter { grid-column: 1 / -1; margin: 0 0 6px; }
 .funnel b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.row-head { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+button.link { background: none; border: 0; padding: 0; text-align: left; text-decoration: underline; text-decoration-color: #47596a; text-underline-offset: 3px; }
+ul.steer { list-style: none; margin: 10px 0; padding: 0; font-variant-numeric: tabular-nums; }
+ul.steer li { border-top: 1px solid var(--line); padding: 9px 0 10px; }
+.row-slide { display: grid; grid-template-columns: 1fr 34px; gap: 10px; align-items: center; }
+.row-slide span { text-align: right; }
+input:not([type="checkbox"])[type="range"] { appearance: none; height: 24px; margin: 0; padding: 0; border: 0; cursor: pointer; background: linear-gradient(to right, var(--lamp) var(--fill), var(--raise) var(--fill)) center / 100% 5px no-repeat; }
+input[type="range"]::-webkit-slider-thumb { appearance: none; width: 16px; height: 16px; border-radius: 50%; background: var(--ink); border: 3px solid #0c141c; box-shadow: 0 0 0 1px var(--soft); }
+input[type="range"]::-moz-range-thumb { width: 12px; height: 12px; border-radius: 50%; background: var(--ink); border: 3px solid #0c141c; }
+.change, .ask { background: var(--raise); border-radius: 4px; padding: 10px 12px; margin: 10px 0 4px; }
+.change button { padding: 3px 10px; }
+.change.free b { color: var(--good); }
+.change.small b { color: var(--lamp); }
+.change.against b { color: var(--bad); }
+.ask .chips { margin: 8px 0 0; }
+.whose { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 10px 0 12px; margin: 12px 0; }
+.whose .meter { background: var(--news); height: 7px; margin: 6px 0; }
+.whose button { padding: 3px 10px; }
 ul.posts { list-style: none; margin: 0; padding: 0; }
 ul.posts li { border-top: 1px solid var(--line); padding: 8px 0; }
 #card { left: 344px; bottom: 16px; width: 320px; max-height: 56vh; overflow-y: auto; }
