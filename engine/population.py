@@ -68,12 +68,12 @@ def how_many(adults: pd.Series) -> pd.Series:
     return (root / root.sum() * TOTAL).clip(FEWEST, MOST).round().astype(int)
 
 
-def build(seed: pd.DataFrame, targets: pd.DataFrame, cities: pd.DataFrame, rng: np.random.Generator) -> tuple[pd.DataFrame, dict]:
+def build(seed: pd.DataFrame, targets: pd.DataFrame, cities: pd.DataFrame, rng: np.random.Generator) -> tuple[pd.DataFrame, dict, dict]:
     seed = seed.assign(band=band(seed["age"]))
     # Who earns more within a country: American pattern for the order, local figures for the amounts.
     level = seed["high_income"].eq("yes") * 1.2 + seed["education"].map(
         {"no diploma": 0, "high school": 0.3, "some college": 0.45, "bachelor's degree": 0.9, "advanced degree": 1.2})
-    out, held_out, fitted, counts = [], [], [], how_many(targets["adults"])
+    out, held_out, fitted, before, counts = [], [], [], {}, how_many(targets["adults"])
     for iso, row in targets.iterrows():
         w = ipf(seed, row)
         pick = rng.choice(len(seed), counts[iso], p=w / w.sum())
@@ -105,13 +105,14 @@ def build(seed: pd.DataFrame, targets: pd.DataFrame, cities: pd.DataFrame, rng: 
         p["lon"] = (lon + rng.normal(0, spread, len(p)) / max(np.cos(np.radians(row["lat"])), 0.3)).round(3)
         out.append(p)
         fitted.append(abs(p["education"].isin(DEGREE).mean() * 100 - row["degree_pct"]))
+        free = ipf(seed, row, fit_degree=False)
+        before[iso] = float(100 * free[seed["education"].isin(DEGREE).values].sum() / free.sum())
         if not row["degree_pct_estimated"]:
-            free = ipf(seed, row, fit_degree=False)
-            held_out.append(abs(100 * free[seed["education"].isin(DEGREE).values].sum() / free.sum() - row["degree_pct"]))
+            held_out.append(abs(before[iso] - row["degree_pct"]))
     pop = pd.concat(out, ignore_index=True)
     pop.insert(0, "id", np.arange(len(pop)))
     checks = {"countries": len(targets), "people": len(pop), "adults": int(targets["adults"].sum()),
               "degree_gap_fitted": round(float(np.mean(fitted)), 1), "degree_gap_held_out": round(float(np.mean(held_out)), 1),
               "degree_countries": len(held_out),
               "estimated": {c: int(targets[c + "_estimated"].sum()) for c in ("degree_pct", "internet_pct", "gini")}}
-    return pop, checks
+    return pop, checks, before

@@ -4,45 +4,38 @@ from __future__ import annotations
 
 import json
 import shutil
-import subprocess
 
 import numpy as np
+import pandas as pd
 
-from . import matching, population, sources, vae
-from .paths import BUILD, RAW, ROOT, VENDOR
-
-L30_REPO = "https://github.com/mvanhorn/last30days-skill"
-L30_COMMIT = "d95277f2d684b4004383158cd71772e82dfd5cdb"
-
-
-def fetch_last30days() -> None:
-    home = VENDOR / "last30days"
-    if (home / "skills").exists():
-        return
-    home.mkdir(parents=True, exist_ok=True)
-    for args in (["init", "-q"], ["fetch", "-q", "--depth", "1", L30_REPO, L30_COMMIT], ["checkout", "-q", "FETCH_HEAD"]):
-        subprocess.run(["git", *args], cwd=home, check=True)
+from . import lab, matching, population, signals, sources, vae
+from .paths import BUILD, RAW, ROOT
 
 
 def main() -> None:
     print("1/5 downloading open data")
     sources.fetch_files()
     wb = sources.world_bank()
-    fetch_last30days()
+    signals.fetch_engine()
 
     print("2/5 training the generator on real census records")
     train, holdout = sources.adult()
     gen = vae.Generator().fit(train)
     print("3/5 testing it against people it never saw")
-    shuffled = train.apply(lambda c: c.sample(len(holdout), random_state=len(c.name), replace=True).values)
-    scores = vae.evaluate(train, holdout, {"real records": train, "neural network": gen.sample(len(holdout)),
+    # A different seed for every column: sharing one would keep those columns linked.
+    shuffled = pd.DataFrame({c: train[c].sample(len(holdout), random_state=i, replace=True).values for i, c in enumerate(train)})
+    made = gen.sample(len(holdout))
+    scores = vae.evaluate(train, holdout, {"real records": train, "neural network": made,
                                            "columns shuffled": shuffled}, gen.levels)
 
     print("4/5 building a population for every country")
     targets = population.country_targets(wb, sources.countries())
-    pop, checks = population.build(gen.sample(20000, seed=1), targets, sources.cities(), np.random.default_rng(0))
+    pop, checks, before = population.build(gen.sample(20000, seed=1), targets, sources.cities(), np.random.default_rng(0))
     pop.to_pickle(BUILD / "population.pkl")
     targets.to_pickle(BUILD / "countries.pkl")
+    analysis = {**lab.analyse(holdout, made, shuffled, gen.levels, gen.curve), "countries": lab.by_country(pop, targets, before), "bands": population.BANDS}
+    (BUILD / "lab.json").write_text(json.dumps(analysis), encoding="utf-8")
+    (BUILD / "decoder.json").write_text(json.dumps(lab.export_decoder(gen)), encoding="utf-8")
 
     print("5/5 embedding audience segments and testing the request check")
     seg = matching.load_segments()

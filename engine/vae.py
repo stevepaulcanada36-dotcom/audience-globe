@@ -48,13 +48,16 @@ class Generator:
         opt = torch.optim.Adam(self.net.parameters(), lr=2e-3)
         steps = epochs * (len(x) // 512)
         sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, steps)
-        for _ in range(steps):
+        self.curve = []
+        for step in range(steps):
             i = torch.randint(len(x), (512,))
             loss = self.net.loss(x[i], target[i])
             opt.zero_grad()
             loss.backward()
             opt.step()
             sched.step()
+            if step % (steps // 60) == 0:
+                self.curve.append(float(loss.detach()))
         self.final_loss = float(loss.detach())
         return self
 
