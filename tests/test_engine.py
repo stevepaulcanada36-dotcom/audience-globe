@@ -103,3 +103,17 @@ def test_ai_is_off_without_a_key(monkeypatch):
         monkeypatch.delenv(k, raising=False)
     with pytest.raises(genai.Unavailable):
         genai.ask("hello")
+
+
+def test_a_person_can_steer_the_split():
+    gdp = pd.Series({f"C{i:02}": 60000.0 - 3000 * i for i in range(14)})
+    pop = pd.DataFrame({"iso": np.repeat(gdp.index, 100), "stands_for": 1e5, "online": True, "band": "25-34", "income": 1.0})
+    aud = planning.audience(pop, [np.ones(len(pop), bool)])
+    model = planning.forecast(aud, gdp, 50000)
+    base = planning.by_country(model)
+    assert planning.by_country(planning.forecast(aud, gdp, 50000, shares={})) == base
+    out = planning.forecast(aud, gdp, 50000, shares={"C00": 0, "C13": 0.2})
+    got, change = planning.by_country(out), planning.compare(out, model)
+    assert "C13" not in base and got["C13"] == pytest.approx(10000, rel=0.02) and "C00" not in got
+    assert sum(got.values()) == pytest.approx(50000, abs=1) and change["worth_change"] < 0
+    assert change["moved"] == pytest.approx(sum(abs(got.get(i, 0) - base.get(i, 0)) for i in gdp.index) / 2 / 50000, abs=1e-3)

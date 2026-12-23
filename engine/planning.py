@@ -100,17 +100,40 @@ def people_once(c: pd.DataFrame, r: np.ndarray, online: pd.Series) -> float:
     return float(((1 - miss) * online.reindex(miss.index)).sum())
 
 
+def by_country(fc: dict) -> dict[str, float]:
+    out: dict[str, float] = {}
+    for x in fc["lines"]:
+        out[x["iso"]] = out.get(x["iso"], 0) + x["spend"]
+    return out
+
+
+def compare(steered: dict, model: dict) -> dict:
+    """What a person's changes did, measured with the model's own numbers."""
+    a, b = by_country(steered), by_country(model)
+    moved = sum(max(0.0, a.get(i, 0) - b.get(i, 0)) for i in {*a, *b})
+    return {"moved": moved / sum(b.values()), "model_reached": model["reached"], "model_spend": b,
+            "worth_change": steered["worth"] / model["worth"] - 1}
+
+
 def forecast(aud: pd.DataFrame, gdp: pd.Series, budget: float, goal: str = "buying power", max_countries: int = 10,
-             only: list[str] | None = None) -> dict:
+             only: list[str] | None = None, shares: dict[str, float] | None = None) -> dict:
+    """shares: countries a person has fixed, as a share of the budget (0 leaves one out). The model splits the rest."""
     aud = aud[aud["online_matched"] > 0]
     if only:
         aud = aud[aud.index.isin(only)]
-    c = cells(aud, gdp, goal)
+    shares = {i: x for i, x in (shares or {}).items() if i in aud.index}
+    c = cells(aud[[shares.get(i, 1) > 0 for i in aud.index]], gdp, goal)
     if c.empty:
         return {"lines": [], "reached": 0}
-    first = pd.Series(split_capped(c, budget)).groupby(c["iso"].values).sum().nlargest(max_countries)
-    c = c[c["iso"].isin(first.index)].reset_index(drop=True)
-    c["spend"] = split_capped(c, budget)
+    fixed, left = c["iso"].isin(shares), budget * (1 - sum(shares.values()))
+    parts = [c[c["iso"] == i].assign(spend=lambda d, x=x: split(d, x * budget)) for i, x in shares.items() if x > 0]
+    room, free = max_countries - len(parts), c[~fixed]
+    if left > 0.001 * budget and room > 0 and len(free):
+        cap = COUNTRY_CAP * budget / left
+        first = pd.Series(split_capped(free, left, cap)).groupby(free["iso"].values).sum().nlargest(room)
+        free = free[free["iso"].isin(first.index)].reset_index(drop=True)
+        parts.append(free.assign(spend=split_capped(free, left, cap)))
+    c = pd.concat(parts, ignore_index=True)
     c = c[c["spend"] >= max(1.0, budget * 0.002)].reset_index(drop=True)
     c["spend"] *= budget / c["spend"].sum()
     s, online = c["spend"].values, aud["online_matched"]
@@ -120,6 +143,7 @@ def forecast(aud: pd.DataFrame, gdp: pd.Series, budget: float, goal: str = "buyi
     equal = np.full(len(c), budget / len(c))
     worth = c["value"].values
     return {
+        "worth": float((c["reached"] * worth).sum()),
         "lines": c.sort_values("spend", ascending=False).round(2).to_dict("records"),
         "reached": people_once(c, c["reached"].values, online),
         "reached_low": people_once(c, reach(c, s, 1.3), online),

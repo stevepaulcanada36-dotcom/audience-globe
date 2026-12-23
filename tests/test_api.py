@@ -41,3 +41,14 @@ def test_people_positions_match_the_population(client):
 def test_bad_input_is_rejected(client):
     assert client.post("/api/plan", json={"audience": "x", "budget": 5}).status_code == 422
     assert client.get("/api/signals/news", params={"topic": "--"}).status_code == 422
+
+
+def test_steering_is_compared_with_the_models_plan(client):
+    ask = {"audience": "football fans who buy team merchandise", "budget": 80000}
+    first = client.post("/api/plan", json=ask).json()
+    top = first["forecast"]["lines"][0]["iso"]
+    r = client.post("/api/plan", json={**ask, "shares": {top: 0}}).json()
+    assert first["steer"] is None and top not in {x["iso"] for x in r["forecast"]["lines"]}
+    assert 0 < r["steer"]["moved"] <= 1 and r["steer"]["model_reached"] == pytest.approx(first["forecast"]["reached"])
+    assert client.post("/api/plan", json={**ask, "shares": {top: 1, "CAN": 0.5}}).status_code == 422
+    assert client.post("/api/plan", json={**ask, "countries": [top], "shares": {top: 0}}).status_code == 422

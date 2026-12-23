@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import os
 from contextlib import asynccontextmanager
-from typing import Literal
+from typing import Annotated, Literal
 
 import numpy as np
 import pandas as pd
@@ -46,6 +46,7 @@ class Brief(BaseModel):
     goal: Literal["buying power", "most people"] = "buying power"
     segments: list[int] | None = Field(default=None, max_length=20)
     countries: list[str] | None = Field(default=None, max_length=200)
+    shares: dict[str, Annotated[float, Field(ge=0, le=1)]] = Field(default={}, max_length=10)  # countries a person fixed, as a share of the budget
     reviewed: bool = False  # a person looked at a borderline request and let it through
 
 
@@ -126,12 +127,19 @@ def plan(b: Brief):
         raise HTTPException(422, "Choose at least one segment")
     sets = [m.members(int(s)) for s in chosen]
     aud = planning.audience(state["pop"], sets)
-    fc = planning.forecast(aud, state["countries"]["gdp_ppp"], b.budget, b.goal, only=b.countries)
+    gdp = state["countries"]["gdp_ppp"]
+    if sum(b.shares.values()) > 1.0001:
+        raise HTTPException(422, "Your countries add up to more than the whole budget. Lower one first.")
+    fc = planning.forecast(aud, gdp, b.budget, b.goal, only=b.countries, shares=b.shares)
+    if not fc["lines"]:
+        raise HTTPException(422, "That leaves no country to advertise in. Bring one back.")
+    steer = planning.compare(fc, planning.forecast(aud, gdp, b.budget, b.goal, only=b.countries)) if b.shares else None
     size = {int(s): float((k * state["pop"]["stands_for"]).sum()) for s, k in zip(chosen, sets)}
     segs = [{**r, "chosen": r["id"] in chosen, "people": size.get(r["id"])} for r in
             found[["id", "name", "topic", "kind", "similarity"]].to_dict("records")]
     match = np.any(sets, axis=0)
-    return {"moderation": verdict, "segments": segs, "weak": best < WEAK_MATCH, "forecast": fc,
+    return {"moderation": verdict, "segments": segs, "weak": best < WEAK_MATCH, "forecast": fc, "steer": steer,
+            "world_share": float(aud["matched"].sum() / aud["adults"].sum()),
             "totals": {"sum_of_segments": float(aud["sum_of_segments"].sum()), "matched": float(aud["matched"].sum()),
                        "online_matched": float(aud["online_matched"].sum())},
             "countries": {i: {k: round(float(r[k]), 4) for k in ("matched", "online_matched", "share", "share_low", "share_high", "income")}
