@@ -5,6 +5,7 @@
 Describe a product and who should see it. The app checks the request, finds matching synthetic people around the
 world, forecasts what a budget would reach, shows what people said about the product in the last 30 days, and
 practises spotting trouble in a running campaign. Everything is drawn on a night-time globe.
+You can **steer the plan**: set a country's share of the budget, and the app splits the rest again and says what your change cost.
 The **Data lab** compares the synthetic people with real ones and runs the neural network in your browser, and you can **talk** to
 the app, or to one of its synthetic people.
 
@@ -42,6 +43,7 @@ To switch on the two AI buttons (ask synthetic people, draft adverts), copy `.en
 | 4. Campaign checks | Five statistical checks, marked against hidden faults | `engine/planning.py` |
 | Last 30 days | Posts from the last30days engine, news volume by country from GDELT | `engine/signals.py` |
 | Data lab | Column, relationship and country comparisons; the decoder runs in JavaScript | `engine/lab.py`, `web/src/lab.js` |
+| Steering | A person fixes a country's share, the model splits the rest; every change is measured against the model's own plan, with undo and a downloadable brief | `engine/planning.py`, `web/src/steer.js` |
 | Voice | Boson AI Higgs Realtime, speech to speech, with tools that act on the screen | `engine/voice.py`, `web/src/voice.js` |
 | Generative AI | Strictly read persona polls, and advert drafts (optional) | `engine/genai.py` |
 | Globe | CesiumJS with NASA city lights | `web/src` |
@@ -90,6 +92,7 @@ Voice is tested against a stand-in for Boson. `python -m tests.fake_boson` runs 
 
 - The four steps (moderation, matching, forecasting, correction) follow the idea on Tausif Ahmed's ShyftLabs poster at the
   University of Toronto's Applied Research in Action event. This is separate work with its own code and data.
+- Steering follows the idea in Muijlwijk et al. (2024), [Benefits of Human-AI Interaction for Expert Users Interacting with Prediction Models](https://doi.org/10.1145/3640543.3645205): let people adjust a model's prediction instead of only accepting or rejecting it.
 - The look is inspired by [God's Eye View](https://github.com/bilawalsidhu/gods-eye-view) by Bilawal Sidhu. No code is copied.
 - [last30days](https://github.com/mvanhorn/last30days-skill) by Matt Van Horn (MIT), downloaded at a fixed version.
 - Voice by [Boson AI](https://www.boson.ai) Higgs Realtime.

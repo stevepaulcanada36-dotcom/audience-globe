@@ -53,6 +53,12 @@ TOOLS = [
          audience={"type": "string", "description": "Who should see it, described by interests and needs"},
          budget={"type": "number", "description": "US dollars. Leave out to keep the current budget"},
          goal={"type": "string", "enum": ["buying power", "most people"]}),
+    tool("steer_country", "Change how much of the budget one country gets, because the user knows or wants something the model doesn't. "
+         "Returns the new forecast, what it cost or gained, and whether the data agrees.", ("country", "change"),
+         country={"type": "string", "description": "English country name"},
+         change={"type": "string", "enum": ["leave out", "less", "more", "set percent", "back to the model"]},
+         percent={"type": "number", "description": "Share of the budget from 0 to 35. Only with 'set percent'"}),
+    tool("undo_change", "Undo the user's last change to a country."),
     tool("show_country", "Fly the globe to a country and return its facts and how well it matches the current plan.", ("country",),
          country={"type": "string", "description": "English country name"}),
     tool("open_view", "Show a part of the app to the user and return what it says.", ("view",),
@@ -68,6 +74,7 @@ def guide(report: dict) -> str:
     return f"""You are the voice guide of Audience Globe, a student's learning project shown to visitors such as recruiters.
 Speak naturally and briefly: one to three short sentences, no lists, no markdown. Round numbers when speaking.
 Use the tools to act on the screen whenever the user asks to find, plan, show, compare or open something. Say what changed after a tool returns.
+When the user steers a country, say what it did to the people reached and whether the data agrees. If it disagrees, say so once, politely. The user decides.
 Only state numbers from the facts below or from tool results. If you don't know, say so.
 
 What it does: checks an advertising request, matches it to synthetic people, forecasts a budget, shows news and posts from the last 30 days, and practises spotting campaign faults.
